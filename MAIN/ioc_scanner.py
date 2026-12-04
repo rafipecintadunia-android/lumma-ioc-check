@@ -1,64 +1,88 @@
 import argparse
 import json
 import os
-import re
+import sys
 from pathlib import Path
 
-PATTERNS = {
-    "os_crypt_encrypted_key": re.compile(r"os_crypt\.encrypted_key", re.IGNORECASE),
-    "ntdll_file_apis": re.compile(r"\b(NtQueryInformationFile|NtReadFile|NtClose)\b"),
-    "djb2_seed_5381": re.compile(r"\b5381\b.*\b33\b|\b33\b.*\b5381\b", re.DOTALL),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import c2_ioc_check
+import deobfuscate_check
+import extension_ioc_check
+
+IGNORED_DIRS = {"__pycache__", ".git"}
 
 
-def scan_file(file_path: Path) -> list[dict]:
-    findings = []
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return findings
+def is_excluded(path: Path, excludes: set[str]) -> bool:
+    norm = path.as_posix().lstrip("./")
+    if norm in excludes or str(path) in excludes:
+        return True
+    return any(part in IGNORED_DIRS for part in path.parts)
 
-    for name, regex in PATTERNS.items():
-        matches = list(regex.finditer(content))
-        if matches:
-            findings.append({
-                "indicator": name,
-                "count": len(matches),
-            })
+
+def collect_targets(target: Path, excludes: set[str]) -> list[Path]:
+    if target.is_file():
+        return [] if is_excluded(target, excludes) else [target]
+
+    collected: list[Path] = []
+    for root, dirs, files in os.walk(target):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
+        for name in files:
+            fpath = Path(root) / name
+            if not is_excluded(fpath, excludes):
+                collected.append(fpath)
+    return sorted(collected)
+
+
+def scan_target(target: Path, excludes: set[str]) -> dict[str, dict]:
+    findings: dict[str, dict] = {}
+
+    for fpath in collect_targets(target, excludes):
+        entry: dict[str, object] = {}
+
+        ext_res = extension_ioc_check.scan_file(fpath)
+        if ext_res:
+            entry["extensions_and_artifacts"] = ext_res
+
+        c2_res = c2_ioc_check.scan_file(fpath)
+        if c2_res:
+            entry["network_and_api"] = c2_res
+
+        if hasattr(deobfuscate_check, "scan_file"):
+            deob_res = deobfuscate_check.scan_file(fpath)
+            if deob_res:
+                entry["deobfuscation"] = deob_res
+
+        if entry:
+            findings[str(fpath)] = entry
+
     return findings
 
 
-def scan_directory(target: Path) -> dict:
-    report = {"target": str(target), "matches": {}}
-    if target.is_file():
-        res = scan_file(target)
-        if res:
-            report["matches"][str(target)] = res
-        return report
-
-    for root, _, files in os.walk(target):
-        for fname in files:
-            fpath = Path(root) / fname
-            res = scan_file(fpath)
-            if res:
-                report["matches"][str(fpath)] = res
-    return report
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Defensive static IOC/pattern scanner for analysis artifacts."
+    parser = argparse.ArgumentParser(description="Unified read-only static IOC scanner.")
+    parser.add_argument("target", help="File or directory to scan")
+    parser.add_argument(
+        "--exclude",
+        nargs="*",
+        default=[],
+        help="File paths or relative names to skip (e.g. MAIN/ioc_scanner.py)",
     )
-    parser.add_argument("path", help="File or directory to scan")
-    parser.add_argument("-o", "--output", help="Optional JSON report output path")
+    parser.add_argument(
+        "--exclude-self",
+        action="store_true",
+        help="Skip this scanner script file during directory scans",
+    )
     args = parser.parse_args()
 
-    report = scan_directory(Path(args.path))
-    formatted = json.dumps(report, indent=2)
-    print(formatted)
+    target = Path(args.target)
+    excludes = {p.lstrip("./") for p in args.exclude}
+    if args.exclude_self:
+        excludes.add(Path(__file__).name)
+        excludes.add(Path("MAIN") / Path(__file__).name)
 
-    if args.output:
-        Path(args.output).write_text(formatted, encoding="utf-8")
+    findings = scan_target(target, excludes)
+    print(json.dumps({"target": str(target), "findings": findings}, indent=2))
 
 
 if __name__ == "__main__":

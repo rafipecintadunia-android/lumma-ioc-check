@@ -10,6 +10,7 @@ import c2_ioc_check
 import deobfuscate_check
 import exfil_ioc_check
 import extension_ioc_check
+import header_ioc_check
 import sysinfo_ioc_check
 
 IGNORED_DIRS = {"__pycache__", ".git"}
@@ -57,6 +58,10 @@ def scan_target(target: Path, excludes: set[str]) -> dict[str, dict]:
         exfil_res = exfil_ioc_check.scan_file(fpath)
         if exfil_res:
             entry["collection_and_exfil"] = exfil_res
+
+        header_res = header_ioc_check.scan_file(fpath)
+        if header_res:
+            entry["header_routines"] = header_res
 
         if hasattr(deobfuscate_check, "scan_file"):
             deob_res = deobfuscate_check.scan_file(fpath)

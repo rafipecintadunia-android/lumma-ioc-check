@@ -1,84 +1,113 @@
-<#
-.SYNOPSIS
-    Local IoC Pattern Check Script for Lumma Stealer Indicators
-.DESCRIPTION
-    Melakukan pemindaian awal (triage) pada sistem Windows lokal untuk mendeteksi
-    jejak file, proses mencurigakan, persistensi registry, dan koneksi jaringan
-    yang umum dikaitkan dengan infeksi Lumma Stealer.
-#>
+# ==============================================================================
+# LUMMA STEALER - LOCAL IOC PATTERN CHECK (DEFENSIVE TRIAGE TOOL)
+# ==============================================================================
 
-Write-Host "====================================================" -ForegroundColor Cyan
-Write-Host "   LUMMA STEALER - LOCAL IOC PATTERN CHECK (TRIAGE) " -ForegroundColor Cyan
-Write-Host "====================================================" -ForegroundColor Cyan
-Write-Host "[*] Memulai pemindaian sistem pada: $(Get-Date)`n" -ForegroundColor Gray
+# 1. Validasi Sistem Operasi (Hanya berjalan di Windows)
+if ($IsLinux -or $IsMacOS -or ($env:OS -ne "Windows_NT")) {
+    Write-Host "[!] ERROR: Skrip ini dirancang khusus untuk sistem operasi Windows." -ForegroundColor Red
+    Write-Host "[*] Jalankan skrip ini pada perangkat Windows menggunakan PowerShell." -ForegroundColor Yellow
+    exit 1
+}
 
-$Findings = 0
+Clear-Host
+$Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+$ReportFile = "Triage-Report-$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+$Findings = @()
 
-# 1. Cek Proses Mencurigakan yang Berjalan dari Direktori User/Temp
-Write-Host "[1/4] Memeriksa proses aktif dari direktori AppData & Temp..." -ForegroundColor Yellow
-$SuspiciousPaths = @("$env:TEMP", "$env:APPDATA", "$env:LOCALAPPDATA\Temp")
-$RunningProcesses = Get-Process | Where-Object { $_.Path -ne $null }
+function Add-Finding {
+    param([string]$Category, [string]$Severity, [string]$Detail)
+    $script:Findings += [PSCustomObject]@{
+        Kategori = $Category
+        Tingkat  = $Severity
+        Detail   = $Detail
+    }
+}
 
-foreach ($Proc in $RunningProcesses) {
-    foreach ($Path in $SuspiciousPaths) {
-        if ($Proc.Path -like "$Path*") {
-            Write-Host "  [!] PERINGATAN: Proses berjalan dari lokasi tidak wajar -> $($Proc.Name) (PID: $($Proc.Id)) | Path: $($Proc.Path)" -ForegroundColor Red
-            $Findings++
+Write-Host "==================================================================" -ForegroundColor Cyan
+Write-Host "       LUMMA STEALER - LOCAL IOC PATTERN CHECK (TRIAGE v2.0)      " -ForegroundColor White
+Write-Host "==================================================================" -ForegroundColor Cyan
+Write-Host "Waktu Pemindaian : $Timestamp" -ForegroundColor Gray
+Write-Host "Nama Perangkat   : $env:COMPUTERNAME ($env:USERNAME)" -ForegroundColor Gray
+Write-Host "------------------------------------------------------------------`n" -ForegroundColor DarkGray
+
+# [1/5] Memeriksa Proses Aktif di AppData & Temp
+Write-Host "[1/5] Memindai proses aktif dari direktori tidak wajar..." -ForegroundColor Cyan
+$SuspiciousPaths = @("$env:TEMP", "$env:LOCALAPPDATA\Temp", "$env:APPDATA")
+Get-Process | Where-Object { $_.Path } | ForEach-Object {
+    foreach ($sp in $SuspiciousPaths) {
+        if ($_.Path -like "$sp*") {
+            $msg = "Proses: $($_.ProcessName) (PID: $($_.Id)) | Path: $($_.Path)"
+            Write-Host "  [!] $msg" -ForegroundColor Red
+            Add-Finding -Category "Proses Aktif" -Severity "TINGGI" -Detail $msg
         }
     }
 }
 
-# 2. Cek Pola File / Folder Staging Khas Infostealer
-Write-Host "`n[2/4] Memeriksa folder/file staging mencurigakan di AppData & Temp..." -ForegroundColor Yellow
-$TargetDirs = @("$env:TEMP", "$env:LOCALAPPDATA", "$env:APPDATA")
-$SuspiciousExtensions = @("*.exe", "*.dll", "*.ps1", "*.vbs", "*.js", "*.bat")
-
-foreach ($Dir in $TargetDirs) {
-    if (Test-Path $Dir) {
-        $Files = Get-ChildItem -Path $Dir -Include $SuspiciousExtensions -Recurse -Depth 2 -ErrorAction SilentlyContinue |
-                 Where-Object { $_.CreationTime -gt (Get-Date).AddDays(-7) }
-        foreach ($File in $Files) {
-            Write-Host "  [?] File baru (<7 hari) ditemukan: $($File.FullName) (Dibuat: $($File.CreationTime))" -ForegroundColor Magenta
-        }
-    }
+# [2/5] Memeriksa Artefak Staging & Arsip Sementara
+Write-Host "[2/5] Memindai file staging & arsip mencurigakan di Temp..." -ForegroundColor Cyan
+$TempFiles = Get-ChildItem -Path $env:TEMP -ErrorAction SilentlyContinue | Where-Object {
+    $_.Extension -in @(".zip", ".rar", ".7z", ".exe", ".dll", ".scr") -and $_.LastWriteTime -gt (Get-Date).AddDays(-3)
+}
+foreach ($file in $TempFiles) {
+    $msg = "File baru (3 hari terakhir): $($file.Name) | Ukuran: $([math]::Round($file.Length/1KB, 2)) KB"
+    Write-Host "  [!] $msg" -ForegroundColor Yellow
+    Add-Finding -Category "Staging File" -Severity "SEDANG" -Detail $msg
 }
 
-# 3. Cek Persistensi pada Registry Run Keys
-Write-Host "`n[3/4] Memeriksa entri autostart di Registry Run..." -ForegroundColor Yellow
+# [3/5] Memeriksa Persistensi Registry Run
+Write-Host "[3/5] Memeriksa entri autostart pada Registry Run..." -ForegroundColor Cyan
 $RunKeys = @(
     "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
     "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run"
 )
-
-foreach ($Key in $RunKeys) {
-    if (Test-Path $Key) {
-        $Props = Get-ItemProperty -Path $Key
-        $Props.PSObject.Properties | Where-Object { $_.Name -notmatch "^PS" } | ForEach-Object {
-            if ($_.Value -match "AppData|Temp|powershell|mshta|wscript|cscript|rundll32") {
-                Write-Host "  [!] PERINGATAN: Entri Registry mencurigakan di $Key -> $($_.Name) : $($_.Value)" -ForegroundColor Red
-                $Findings++
+foreach ($key in $RunKeys) {
+    if (Test-Path $key) {
+        $props = Get-ItemProperty -Path $key
+        $props.PSObject.Properties | Where-Object { $_.Name -notmatch "^PS" } | ForEach-Object {
+            if ($_.Value -match "Temp|AppData|powershell|cmd|wscript|mshta") {
+                $msg = "Key: $key | Nama: $($_.Name) -> $($_.Value)"
+                Write-Host "  [!] $msg" -ForegroundColor Red
+                Add-Finding -Category "Registry Run" -Severity "TINGGI" -Detail $msg
             }
         }
     }
 }
 
-# 4. Cek Koneksi Jaringan Eksternal Aktif dari Proses Non-Sistem
-Write-Host "`n[4/4] Memeriksa koneksi TCP keluar yang aktif..." -ForegroundColor Yellow
-$Connections = Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue |
-               Where-Object { $_.RemoteAddress -notmatch "^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|::1)" }
-
-foreach ($Conn in $Connections) {
-    $ProcInfo = Get-Process -Id $Conn.OwningProcess -ErrorAction SilentlyContinue
-    if ($ProcInfo -and $ProcInfo.Path -like "*Users*") {
-        Write-Host "  [!] Koneksi keluar dari profil User -> Proses: $($ProcInfo.Name) | Remote IP: $($Conn.RemoteAddress):$($Conn.RemotePort)" -ForegroundColor DarkYellow
+# [4/5] Memeriksa Scheduled Tasks Mencurigakan
+Write-Host "[4/5] Memeriksa Scheduled Tasks yang mengarah ke AppData/Temp..." -ForegroundColor Cyan
+Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.State -ne "Disabled" } | ForEach-Object {
+    $actions = $_.Actions.Execute + " " + $_.Actions.Arguments
+    if ($actions -match "AppData|Temp|powershell.*-enc|mshta|curl|bitsadmin") {
+        $msg = "Task: $($_.TaskName) | Aksi: $actions"
+        Write-Host "  [!] $msg" -ForegroundColor Red
+        Add-Finding -Category "Scheduled Task" -Severity "TINGGI" -Detail $msg
     }
 }
 
-# Ringkasan Hasil
-Write-Host "`n====================================================" -ForegroundColor Cyan
-if ($Findings -gt 0) {
-    Write-Host "[!] SELESAI: Ditemukan $Findings indikator berisiko tinggi. Segera lakukan analisis lanjutan!" -ForegroundColor Red
-} else {
-    Write-Host "[+] SELESAI: Tidak ditemukan indikator berisiko tinggi secara langsung." -ForegroundColor Green
+# [5/5] Memeriksa Koneksi TCP Keluar Aktif
+Write-Host "[5/5] Memeriksa koneksi jaringan TCP keluar (Established)..." -ForegroundColor Cyan
+$Connections = Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue | Where-Object {
+    $_.RemoteAddress -notmatch "^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|::1)"
 }
-Write-Host "====================================================" -ForegroundColor Cyan
+foreach ($conn in $Connections) {
+    $proc = (Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue).ProcessName
+    if ($proc -in @("powershell", "cmd", "mshta", "rundll32", "regsvr32", "wscript")) {
+        $msg = "Proses: $proc (PID: $($conn.OwningProcess)) -> $($conn.RemoteAddress):$($conn.RemotePort)"
+        Write-Host "  [!] $msg" -ForegroundColor Red
+        Add-Finding -Category "Koneksi Jaringan" -Severity "TINGGI" -Detail $msg
+    }
+}
+
+# Ringkasan Hasil & Ekspor Laporan
+Write-Host "`n==================================================================" -ForegroundColor Cyan
+Write-Host "                        RINGKASAN HASIL TRIAGE                    " -ForegroundColor White
+Write-Host "==================================================================" -ForegroundColor Cyan
+
+if ($Findings.Count -eq 0) {
+    Write-Host "[OK] Tidak ditemukan indikator kompromi lokal yang mencurigakan." -ForegroundColor Green
+} else {
+    Write-Host "[!] Ditemukan $($Findings.Count) indikator yang perlu ditinjau:" -ForegroundColor Red
+    $Findings | Format-Table -AutoSize
+    $Findings | Out-File -FilePath $ReportFile -Encoding UTF8
+    Write-Host "[*] Laporan lengkap disimpan ke: $ReportFile" -ForegroundColor Yellow
+}

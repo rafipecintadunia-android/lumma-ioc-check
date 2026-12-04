@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import c2_ioc_check
 import deobfuscate_check
 import extension_ioc_check
+import sysinfo_ioc_check
 
 IGNORED_DIRS = {"__pycache__", ".git"}
 
@@ -47,6 +48,10 @@ def scan_target(target: Path, excludes: set[str]) -> dict[str, dict]:
         c2_res = c2_ioc_check.scan_file(fpath)
         if c2_res:
             entry["network_and_api"] = c2_res
+
+        sysinfo_res = sysinfo_ioc_check.scan_file(fpath)
+        if sysinfo_res:
+            entry["system_info"] = sysinfo_res
 
         if hasattr(deobfuscate_check, "scan_file"):
             deob_res = deobfuscate_check.scan_file(fpath)

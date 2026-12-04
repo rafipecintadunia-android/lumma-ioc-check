@@ -74,6 +74,14 @@ def scan_target(target: Path, excludes: set[str]) -> dict[str, dict]:
     return findings
 
 
+def build_summary(findings: dict[str, dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for file_findings in findings.values():
+        for category in file_findings:
+            counts[category] = counts.get(category, 0) + 1
+    return counts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Unified read-only static IOC scanner.")
     parser.add_argument("target", help="File or directory to scan")
@@ -88,6 +96,11 @@ def main() -> None:
         action="store_true",
         help="Skip this scanner script file during directory scans",
     )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Include per-category file hit counts in output",
+    )
     args = parser.parse_args()
 
     target = Path(args.target)
@@ -97,7 +110,11 @@ def main() -> None:
         excludes.add(Path("MAIN") / Path(__file__).name)
 
     findings = scan_target(target, excludes)
-    print(json.dumps({"target": str(target), "findings": findings}, indent=2))
+    payload: dict[str, object] = {"target": str(target), "findings": findings}
+    if args.summary:
+        payload["summary"] = build_summary(findings)
+
+    print(json.dumps(payload, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,2 +1,4 @@
 # Abaikan file laporan hasil pemindaian lokal
 Triage-Report-*.txt
+__pycache__/
+*.pyc

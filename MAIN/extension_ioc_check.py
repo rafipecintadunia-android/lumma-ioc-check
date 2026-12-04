@@ -4,6 +4,8 @@ import os
 import re
 from pathlib import Path
 
+IGNORED_DIRS = {"__pycache__", ".git"}
+
 EXTENSION_IOCS = {
     "nkbihfbeogaeaoehlefnkodbefgpgknn": "MetaMask (Chrome)",
     "ejbalbakoplchlghecdalmeeeajnimhm": "MetaMask (Edge)",
@@ -55,7 +57,8 @@ def main() -> None:
         if res:
             findings[str(target)] = res
     else:
-        for root, _, files in os.walk(target):
+        for root, dirs, files in os.walk(target):
+            dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
             for name in files:
                 fpath = Path(root) / name
                 res = scan_file(fpath)

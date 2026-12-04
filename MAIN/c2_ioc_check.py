@@ -13,6 +13,18 @@ NETWORK_PATTERNS = [
     (re.compile(r"multipart/form-data", re.IGNORECASE), "Multipart form header pattern"),
 ]
 
+FUNCTION_PATTERNS = [
+    (re.compile(r"\bPrcssingMultipartRequest\b"), "PrcssingMultipartRequest"),
+    (re.compile(r"\bAddRequestParameter\b"), "AddRequestParameter"),
+    (re.compile(r"\bProcessAndSendData\b"), "ProcessAndSendData"),
+]
+
+API_RESOLVER_PATTERNS = [
+    (re.compile(r"\bResolveTheHash\b"), "ResolveTheHash"),
+    (re.compile(r"\bInternetOpenA(?:_Func)?\b"), "InternetOpenA"),
+    (re.compile(r"\bHttpOpenRequestA(?:_Func)?\b"), "HttpOpenRequestA"),
+]
+
 PARAM_RE = re.compile(r"""\b(?:hwid|pid|lid)\b""", re.IGNORECASE)
 
 
@@ -23,18 +35,22 @@ def scan_file(path: Path) -> dict | None:
         return None
 
     network_hits = [label for pat, label in NETWORK_PATTERNS if pat.search(content)]
+    function_hits = [label for pat, label in FUNCTION_PATTERNS if pat.search(content)]
+    api_resolver_hits = [label for pat, label in API_RESOLVER_PATTERNS if pat.search(content)]
     param_hits = sorted(set(m.group(0).lower() for m in PARAM_RE.finditer(content)))
 
-    if network_hits or param_hits:
+    if network_hits or function_hits or api_resolver_hits or param_hits:
         return {
             "network_indicators": network_hits,
+            "function_indicators": function_hits,
+            "api_resolver_indicators": api_resolver_hits,
             "parameter_indicators": param_hits,
         }
     return None
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Defensive static check for network/parameter IOCs.")
+    parser = argparse.ArgumentParser(description="Defensive static check for network, function, API, and parameter IOCs.")
     parser.add_argument("target", help="File or directory to scan")
     args = parser.parse_args()
 

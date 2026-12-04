@@ -2,7 +2,7 @@
 set -e
 REPO="${1:-lumma-ioc-check}"
 MSG="${2:-Update script and IoC signatures}"
-URL="https://github.com{REPO}.git"
+URL="https://github.com/rafi-pecinta-android/${REPO}.git"
 git remote set-url origin "$URL" 2>/dev/null || git remote add origin "$URL"
 git add .
 if ! git diff-index --quiet HEAD -- 2>/dev/null; then

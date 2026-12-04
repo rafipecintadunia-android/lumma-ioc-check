@@ -6,21 +6,61 @@ from pathlib import Path
 
 IGNORED_DIRS = {"__pycache__", ".git"}
 
-EXTENSION_IOCS = {
-    "nkbihfbeogaeaoehlefnkodbefgpgknn": "MetaMask (Chrome)",
-    "ejbalbakoplchlghecdalmeeeajnimhm": "MetaMask (Edge)",
+EXTENSION_IDS = {
+    "nkbihfbeogaeaoehlefnkodbefgpgknn": "MetaMask",
+    "ejbalbakoplchlghecdalmeeeajnimhm": "MetaMask",
     "ibnejdfjmmkpcnlpebklmnkoeoihofec": "TronLink",
-    "fnjhmkhhmkbjkkabndcnnogagogbneec": "Ronin Wallet",
-    "fhbohimaelbohpjbbldcngcnapndodjp": "Binance Chain Wallet",
-    "hnfanknocfeofbddgcijnmhnfnkdnaad": "Coinbase Wallet",
+    "fnjhmkhhmkbedjkkabndcnnogagogbneec": "Ronin Wallet",
+    "fhbohimaelbohpjbbldcngcnapnedxz765dodjp": "Binance Chain Wallet",
+    "hnfanknocfeedofbddgcijijnmedhnfkdnaad": "Coinbase Wallet",
+    "ffnbelfdoeiohenkjibnmadjiehjhajb": "Yoroi",
+    "jbdaocneiiinmjbjlgalhcelgbejmnid": "Nifty Wallet",
+    "afbcbjpbpfadlkmhmclhkeeodmamcflc": "Math Wallet",
+    "hpglfhgfnhbgpjdenjgmdgoeiappafln": "Guarda Wallet",
+    "blnieiiiffboillknjnepogjhkngnoapac": "EQUAL Wallet",
+    "cjelfplplebdjjenllpjcblmjkfcffne": "Jaxx Liberty",
+    "fihkakfobkmkjojpchpfpcmhfjnmnfpi": "BitApp Wallet",
+    "kncchdigobghenbbaddojjnnaogfppfjj": "iWlt Wallet",
+    "amkmjjmmflddogmhpjloimipbofnfjih": "Wombat Wallet",
+    "nlbmnnijcnlegkjjpcfjclmcfggfefdm": "MEW CX",
+    "nanjmdknhkinifnkgdcggcfnhdaammmj": "Guild Wallet",
+    "nkddgnfcdjgfddamfgcmfnlhccnimig": "Saturn Wallet",
+    "cphhlgamgameodnhkjdmkpanlelnlohao": "NeoLine Wallet",
+    "nhnkbkgjikgcigadomkphalanndcapjk": "Clover Wallet",
+    "kpfopkelmapcoipemffendmdcghnegimn": "Liquality Wallet",
+    "aiifbnbfobpmeekipheeijimdpnlpgpp": "Terra Station",
+    "dmkamcknogkgcdfhhbddcghachkejeap": "Keplr Wallet",
+    "fhmfendgdocmcbmfikdcogofphimnkno": "Sollet",
+    "cnmamaachppnkjgnildpdmkaakejnhae": "Auro Wallet",
+    "jojhfeoedkpkglbfimdfabpdfjaoolaf": "Polymesh Wallet",
+    "flpiciilemghbmfalicajoolhkkenfel": "ICONex Wallet",
+    "nknhiehlklippafakaeklbeglecifhad": "Nabox Wallet",
+    "hcflpincpppdclinealmandijcmnkbgn": "KHC Wallet",
+    "ookjlbkiijinhpmnjffcofjonbfbgaoc": "Temple Wallet",
+    "mnfifefkajgfokdcjkimidiaecocnkjeh": "TezBox Wallet",
+    "lodccjjbdhfakaekdiahmedfbieldgik": "DAppPlay Wallet",
+    "ijmpgkjfkbfhoebgogflfebnmejmfbml": "BitClip Wallet",
+    "lkcjlnjfpbikmcmbacljpdbijejflpcm": "Steem Keychain",
+    "onofpnbbkehpmmoabgpcpmigafmmnjhl": "Nash Extension",
+    "bcopgchhojmggmffilplmbdicgaihlkp": "Hycon Lite Client",
+    "klnaejjgbibmhlephnhpmaofohgkpkgkd": "ZilPay",
+    "aeachknmefphepccionboohckonoeemg": "Coin98 Wallet",
     "bhghoamapcdpbohphigoooaddinpkbai": "Authenticator",
+    "dkdedlpgdmmkkfjabffeganieamfklkm": "Cyano Wallet",
+    "nlgbhdfgdhgbiamfdfmbikcdghidoadd": "Byone Wallet",
+    "infeboajgfhgbjpjbeppbkgnabfdkdaf": "OneKey Wallet",
+    "cihmoadaighcejopammfbmddcmdekcje": "Leaf Wallet",
     "gaedmjdfmmahhbjefcbgaolhhanlaolb": "Authy",
 }
 
-BROWSER_ARTIFACTS = re.compile(
-    r"(Local Extension Settings|Login Data|Web Data|Network\\Cookies|edx765)",
-    re.IGNORECASE,
-)
+ARTIFACT_PATTERNS = [
+    (re.compile(r"Local\s+Extension\s+Settings", re.IGNORECASE), "Local Extension Settings"),
+    (re.compile(r"\bLogin\s+Data\b", re.IGNORECASE), "Login Data"),
+    (re.compile(r"\bWeb\s+Data\b", re.IGNORECASE), "Web Data"),
+    (re.compile(r"\b(?:Network\\Cookies|Cookies)\b", re.IGNORECASE), "Cookies"),
+    (re.compile(r"\bLocal\s+Storage\b", re.IGNORECASE), "Local Storage"),
+    (re.compile(r"edx765", re.IGNORECASE), "edx765"),
+]
 
 
 def scan_file(path: Path) -> dict | None:
@@ -29,28 +69,28 @@ def scan_file(path: Path) -> dict | None:
     except OSError:
         return None
 
-    matched_exts = {
+    ext_hits = {
         ext_id: label
-        for ext_id, label in EXTENSION_IOCS.items()
-        if ext_id in content
+        for ext_id, label in EXTENSION_IDS.items()
+        if re.search(rf"\b{re.escape(ext_id)}\b", content, re.IGNORECASE)
     }
-    artifact_hits = sorted(set(m.group(0) for m in BROWSER_ARTIFACTS.finditer(content)))
+    art_hits = [label for pat, label in ARTIFACT_PATTERNS if pat.search(content)]
 
-    if matched_exts or artifact_hits:
+    if ext_hits or art_hits:
         return {
-            "extension_iocs": matched_exts,
-            "artifact_indicators": artifact_hits,
+            "extension_ids": ext_hits,
+            "artifact_indicators": art_hits,
         }
     return None
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Defensive static check for browser/wallet IOCs.")
+    parser = argparse.ArgumentParser(description="Defensive static check for browser extension and artifact IOCs.")
     parser.add_argument("target", help="File or directory to scan")
     args = parser.parse_args()
 
     target = Path(args.target)
-    findings = {}
+    findings: dict[str, dict] = {}
 
     if target.is_file():
         res = scan_file(target)

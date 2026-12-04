@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import c2_ioc_check
 import deobfuscate_check
+import exfil_ioc_check
 import extension_ioc_check
 import sysinfo_ioc_check
 
@@ -52,6 +53,10 @@ def scan_target(target: Path, excludes: set[str]) -> dict[str, dict]:
         sysinfo_res = sysinfo_ioc_check.scan_file(fpath)
         if sysinfo_res:
             entry["system_info"] = sysinfo_res
+
+        exfil_res = exfil_ioc_check.scan_file(fpath)
+        if exfil_res:
+            entry["collection_and_exfil"] = exfil_res
 
         if hasattr(deobfuscate_check, "scan_file"):
             deob_res = deobfuscate_check.scan_file(fpath)

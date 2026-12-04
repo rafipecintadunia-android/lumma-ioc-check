@@ -1,34 +1,23 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -e
 
-REPO_NAME="${1:-lumma-ioc-check}"
-COMMIT_MSG="${2:-Update script and IoC signatures}"
-BRANCH="main"
-REMOTE_URL="https://github.com{REPO_NAME}.git"
-
-echo "[*] Mengecek konfigurasi Git..."
-if [ ! -d ".git" ]; then
-    git init -b "$BRANCH"
+REPO="lumma-ioc-check"
+if [ -n "$1" ]; then
+    REPO="$1"
 fi
 
-# Perbaiki dan pastikan URL remote selalu valid
-if git remote get-url origin >/dev/null 2>&1; then
-    git remote set-url origin "$REMOTE_URL"
-else
-    git remote add origin "$REMOTE_URL"
+MSG="Update script and IoC signatures"
+if [ -n "$2" ]; then
+    MSG="$2"
 fi
 
-echo "[*] Menambahkan perubahan file..."
+URL="https://github.com"
+
+git remote set-url origin "$URL" 2>/dev/null || git remote add origin "$URL"
 git add .
 
-if git diff-index --quiet HEAD -- 2>/dev/null; then
-    echo "[+] Tidak ada perubahan untuk di-commit. Semua sudah terbaru."
-else
-    echo "[*] Melakukan commit: $COMMIT_MSG"
-    git commit -m "$COMMIT_MSG"
+if ! git diff-index --quiet HEAD -- 2>/dev/null; then
+    git commit -m "$MSG"
 fi
 
-echo "[*] Melakukan push ke $REMOTE_URL ($BRANCH)..."
-git push -u origin "$BRANCH"
-
-echo "[+] Selesai! Berhasil di-push."
+git push -u origin main

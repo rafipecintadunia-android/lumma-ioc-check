@@ -41,3 +41,6 @@ Skrip PowerShell defensif untuk melakukan pemindaian awal (*triage*) terhadap in
 ## Catatan Penting
 * Alat ini berfungsi sebagai pemindai *triage* cepat dan bukan pengganti solusi EDR atau antivirus penuh.
 * Jika ditemukan indikator berisiko tinggi, segera putuskan koneksi jaringan perangkat dan lakukan analisis forensik lebih lanjut.
+
+## Repository
+https://github.com/rafipecintadunia-android/lumma-ioc-check.git
